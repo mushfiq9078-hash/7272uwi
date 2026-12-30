@@ -40,6 +40,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerState
@@ -89,6 +93,7 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.ui.components.DynamicRedPrimaryButton
 import com.example.ui.components.DynamicRedTextButton
+import com.example.ui.theme.NovaCanvasBlush
 import com.example.ui.theme.NovaInkPrimary
 import com.example.ui.theme.NovaInkSecondary
 import com.example.ui.theme.NovaInkTertiary
@@ -217,7 +222,11 @@ fun UpwardFlowLinesCanvas(
 fun NovaDrawerContent(
     trackCount: Int,
     drawerState: DrawerState,
+    hasAudioPermission: Boolean,
+    hasNotificationPermission: Boolean,
     onNewMusic: () -> Unit,
+    onRequestAudioPermission: () -> Unit,
+    onRequestOrGenerateNotifications: () -> Unit,
     onOpenTutorial: () -> Unit,
 ) {
     var drawerWidthPx by remember { mutableFloatStateOf(0f) }
@@ -389,6 +398,43 @@ fun NovaDrawerContent(
                     modifier = Modifier.padding(start = 8.dp),
                 )
 
+                Spacer(modifier = Modifier.height(22.dp))
+
+                // Compact live Permissions & Notifications status pills
+                Text(
+                    text = stringResource(R.string.perm_section_label),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.2.sp,
+                    ),
+                    color = NovaInkTertiary,
+                    modifier = Modifier.padding(start = 6.dp, bottom = 8.dp),
+                )
+
+                PermissionStatusRow(
+                    title = stringResource(R.string.perm_music_files_title),
+                    icon = Icons.Rounded.LibraryMusic,
+                    isGranted = hasAudioPermission,
+                    actionLabel = stringResource(
+                        if (hasAudioPermission) R.string.perm_status_allowed else R.string.perm_status_allow,
+                    ),
+                    onClick = onRequestAudioPermission,
+                    tag = "drawer_perm_music",
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                PermissionStatusRow(
+                    title = stringResource(R.string.perm_notifications_title),
+                    icon = if (hasNotificationPermission) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsNone,
+                    isGranted = hasNotificationPermission,
+                    actionLabel = stringResource(
+                        if (hasNotificationPermission) R.string.perm_status_show else R.string.perm_status_allow,
+                    ),
+                    onClick = onRequestOrGenerateNotifications,
+                    tag = "drawer_perm_notifications",
+                )
+
                 // Open breathing space where upward-flowing transparent wavy lines glide
                 Box(
                     modifier = Modifier
@@ -429,6 +475,111 @@ fun NovaDrawerContent(
                     text = stringResource(R.string.menu_tutorial_button),
                     onClick = onOpenTutorial,
                     modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PermissionStatusRow(
+    title: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    isGranted: Boolean,
+    actionLabel: String,
+    onClick: () -> Unit,
+    tag: String,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = spring(
+            stiffness = Spring.StiffnessMedium,
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+        ),
+        label = "perm_row_scale",
+    )
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 50.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(RoundedCornerShape(16.dp))
+            .background(
+                if (isGranted) NovaCanvasBlush.copy(alpha = 0.88f)
+                else NovaWhite.copy(alpha = 0.92f),
+            )
+            .border(
+                width = 1.2.dp,
+                color = if (isGranted) NovaRedPrimary.copy(alpha = 0.28f) else NovaRedPrimary.copy(alpha = 0.42f),
+                shape = RoundedCornerShape(16.dp),
+            )
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(color = NovaRedPrimary.copy(alpha = 0.20f)),
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(if (isGranted) NovaRedSoftContainer else NovaRedPrimary.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = NovaRedPrimary,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = NovaInkPrimary,
+            modifier = Modifier.weight(1f),
+        )
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(
+                    if (isGranted) NovaWhite.copy(alpha = 0.92f)
+                    else NovaRedPrimary,
+                )
+                .border(
+                    width = if (isGranted) 1.dp else 0.dp,
+                    color = if (isGranted) NovaRedPrimary.copy(alpha = 0.24f) else Color.Transparent,
+                    shape = RoundedCornerShape(50),
+                )
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (isGranted) {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = null,
+                        tint = NovaRedPrimary,
+                        modifier = Modifier.size(13.dp),
+                    )
+                }
+                Text(
+                    text = actionLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = if (isGranted) NovaRedPrimary else NovaWhite,
                 )
             }
         }

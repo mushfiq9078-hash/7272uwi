@@ -97,6 +97,18 @@
     <string name="notif_subtitle_looping">NOVA MUSIC • Looping</string>
     <string name="notif_subtitle_paused">NOVA MUSIC • Paused</string>
     <string name="notif_time_zero">00:00</string>
+    <string name="notif_ready_title">NOVA MUSIC Ready</string>
+    <string name="notif_ready_body">Tap to add music and control playback right from the notification shade.</string>
+    <string name="notif_generated_snackbar">Notification player is active in your shade.</string>
+    <string name="permission_notif_denied_snackbar">Allow Notifications to show controls in your shade.</string>
+
+    <!-- Drawer Permissions & Notifications Status -->
+    <string name="perm_section_label">PERMISSIONS</string>
+    <string name="perm_music_files_title">Music &amp; Files</string>
+    <string name="perm_notifications_title">Notifications</string>
+    <string name="perm_status_allowed">Allowed</string>
+    <string name="perm_status_allow">Allow</string>
+    <string name="perm_status_show">Show</string>
 
     <!-- Step 1 Device Music Browser -->
     <string name="wizard_device_music_title">All Device Music</string>

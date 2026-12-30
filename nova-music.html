@@ -1224,6 +1224,84 @@
       margin: 8px 0 0 8px;
     }
 
+    .drawer-perm-label {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 1.2px;
+      color: var(--ink-3);
+      margin: 22px 0 8px 6px;
+    }
+
+    .drawer-perm-row {
+      width: 100%;
+      min-height: 50px;
+      border-radius: 16px;
+      border: 1.2px solid rgba(230, 0, 35, 0.34);
+      background: rgba(255, 255, 255, 0.92);
+      padding: 8px 12px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      cursor: pointer;
+      color: var(--ink);
+      font-family: var(--font-body);
+      margin-bottom: 8px;
+      transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.2s ease, border-color 0.2s ease;
+    }
+
+    .drawer-perm-row:active {
+      transform: scale(0.96);
+    }
+
+    .drawer-perm-row.granted {
+      background: rgba(255, 239, 239, 0.88);
+      border-color: rgba(230, 0, 35, 0.28);
+    }
+
+    .drawer-perm-icon {
+      width: 34px;
+      height: 34px;
+      min-width: 34px;
+      border-radius: 50%;
+      background: rgba(230, 0, 35, 0.12);
+      color: var(--red);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .drawer-perm-row.granted .drawer-perm-icon {
+      background: var(--red-soft);
+    }
+
+    .drawer-perm-title {
+      flex: 1;
+      text-align: left;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .drawer-perm-badge {
+      padding: 4px 10px;
+      border-radius: var(--radius-pill);
+      background: var(--red);
+      color: #FFFFFF;
+      font-size: 11px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      white-space: nowrap;
+    }
+
+    .drawer-perm-row.granted .drawer-perm-badge {
+      background: rgba(255, 255, 255, 0.94);
+      color: var(--red);
+      border: 1px solid rgba(230, 0, 35, 0.24);
+    }
+
     /* Dynamic Red Buttons (Shared) */
     .btn-primary {
       height: 52px;
@@ -2505,6 +2583,27 @@
     </button>
     <p class="drawer-desc">Import a local audio file</p>
 
+    <div class="drawer-perm-label">PERMISSIONS</div>
+    <button id="drawerPermMusicBtn" class="drawer-perm-row" type="button" aria-label="Music and files access">
+      <span class="drawer-perm-icon">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>
+        </svg>
+      </span>
+      <span class="drawer-perm-title">Music &amp; Files</span>
+      <span id="drawerPermMusicBadge" class="drawer-perm-badge">Allow</span>
+    </button>
+
+    <button id="drawerPermNotifBtn" class="drawer-perm-row" type="button" aria-label="Notifications permission">
+      <span class="drawer-perm-icon">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+        </svg>
+      </span>
+      <span class="drawer-perm-title">Notifications</span>
+      <span id="drawerPermNotifBadge" class="drawer-perm-badge">Allow</span>
+    </button>
+
     <div class="drawer-spacer">
       <div id="drawerSwipePill" class="drawer-swipe-pill">Swipe left to dismiss</div>
     </div>
@@ -2892,6 +2991,8 @@
         }
         syncMediaSession();
         if (typeof syncNotificationShade === "function") syncNotificationShade();
+        if (typeof syncWebNotification === "function") syncWebNotification(false);
+        if (typeof refreshDrawerPermissions === "function") refreshDrawerPermissions();
       }
 
       let mediaSessionTrackKey = "";
@@ -3814,7 +3915,11 @@
         }
         // Pause main player so preview never overlaps
         try {
-          if (audio && !audio.paused) audio.pause();
+          if (audioEl && !audioEl.paused) {
+            audioEl.pause();
+            isPlaying = false;
+            updateIcons();
+          }
         } catch (_) {}
 
         stopWizardPreview();
@@ -4241,6 +4346,98 @@
         if (document.visibilityState === "hidden") saveMemory();
       });
 
+      // --- Permissions & Live Web Notifications ---
+      let lastWebNotifKey = "";
+
+      function isWebNotifSupported() {
+        return typeof window !== "undefined" && "Notification" in window;
+      }
+
+      function refreshDrawerPermissions() {
+        const musicBtn = $("drawerPermMusicBtn");
+        const musicBadge = $("drawerPermMusicBadge");
+        const notifBtn = $("drawerPermNotifBtn");
+        const notifBadge = $("drawerPermNotifBadge");
+        if (musicBtn && musicBadge) {
+          const hasMusic = tracks.length > 0;
+          musicBtn.classList.toggle("granted", hasMusic);
+          musicBadge.textContent = hasMusic ? "✓ Allowed" : "Allow";
+        }
+        if (notifBtn && notifBadge) {
+          const notifGranted = isWebNotifSupported() && Notification.permission === "granted";
+          notifBtn.classList.toggle("granted", notifGranted);
+          notifBadge.textContent = notifGranted ? "✓ Show" : "Allow";
+        }
+      }
+
+      function syncWebNotification(force = false) {
+        if (!isWebNotifSupported() || Notification.permission !== "granted") return;
+        const active = getActiveTrack();
+        const title = active ? active.title : "NOVA MUSIC Ready";
+        const body = active
+          ? (isPlaying && isLooping ? "NOVA MUSIC • Looping" : isPlaying ? "NOVA MUSIC • Playing" : "NOVA MUSIC • Paused")
+          : "Tap to add music and control playback right from the notification shade.";
+        const key = `${title}|${body}`;
+        if (!force && key === lastWebNotifKey) return;
+        lastWebNotifKey = key;
+        try {
+          const notif = new Notification(title, {
+            body,
+            icon: (active && active.coverDataUrl) || DEFAULT_LOGO,
+            badge: DEFAULT_LOGO,
+            tag: "nova-music-playback",
+            silent: true,
+            renotify: force,
+          });
+          notif.onclick = () => {
+            try { window.focus(); } catch (_) {}
+            if (typeof openShade === "function") openShade();
+            notif.close();
+          };
+        } catch (_) {
+          // Some mobile browsers require a ServiceWorker registration for Notification();
+          // the pull-down Notification Shade Music Player inside the app remains available.
+        }
+      }
+
+      $("drawerPermMusicBtn")?.addEventListener("click", () => {
+        closeDrawer();
+        openWizard();
+      });
+
+      $("drawerPermNotifBtn")?.addEventListener("click", async () => {
+        closeDrawer();
+        if (!isWebNotifSupported()) {
+          if (typeof openShade === "function") openShade();
+          showToast("Notification shade player opened.");
+          return;
+        }
+        if (Notification.permission === "granted") {
+          syncWebNotification(true);
+          if (typeof openShade === "function") openShade();
+          showToast("Notification player is active.");
+          return;
+        }
+        if (Notification.permission === "denied") {
+          if (typeof openShade === "function") openShade();
+          showToast("Enable notifications in browser settings for shade alerts.");
+          return;
+        }
+        try {
+          const res = await Notification.requestPermission();
+          refreshDrawerPermissions();
+          if (res === "granted") {
+            syncWebNotification(true);
+            if (typeof openShade === "function") openShade();
+            showToast("Notifications enabled and generated!");
+          } else {
+            showToast("Allow notifications to show playback alerts.");
+          }
+        } catch (_) {
+          if (typeof openShade === "function") openShade();
+        }
+      });
+
       // --- Init ---
       async function init() {
         resizeWaveCanvas();
@@ -4251,11 +4448,15 @@
         audioEl.loop = isLooping;
         updateIcons();
         renderLibrary();
+        refreshDrawerPermissions();
 
         if (tracks.length > 0) {
           const remembered = tracks.find((t) => t.id === mem.lastTrackId) || tracks[0];
           const pos = remembered.id === mem.lastTrackId ? Number(mem.lastPosition || 0) : 0;
           loadTrack(remembered, false, pos);
+        }
+        if (isWebNotifSupported() && Notification.permission === "granted") {
+          syncWebNotification(false);
         }
         requestAnimationFrame(tick);
       }

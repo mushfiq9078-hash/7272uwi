@@ -65,6 +65,7 @@ class NovaPlaybackEngine private constructor(context: Context) {
     )
 
     init {
+        MusicPlaybackService.ensureNotificationChannel(appContext)
         val savedMemory = memoryStore.load()
         audioPlayer.setInitialLooping(savedMemory.isLooping)
 
@@ -92,6 +93,7 @@ class NovaPlaybackEngine private constructor(context: Context) {
                         autoPlay = false,
                         startPositionMs = restorePos,
                     )
+                    ensurePlaybackService(startAsForeground = false)
                 } else if (activeId == null || tracks.none { it.id == activeId }) {
                     val fallbackTrack = tracks.first()
                     audioPlayer.loadTrack(fallbackTrack, autoPlay = false)
@@ -274,8 +276,22 @@ class NovaPlaybackEngine private constructor(context: Context) {
 
     fun syncNotification() {
         if (currentTrack.value == null) return
-        if (!MusicPlaybackService.isRunning && !playback.value.isPlaying) return
         ensurePlaybackService(startAsForeground = playback.value.isPlaying)
+    }
+
+    /**
+     * Ensures the playback notification channel exists and immediately generates either
+     * the custom spinning-disc playback notification (when a track exists) or the ready
+     * Nova Music notification (when the playlist is empty).
+     */
+    fun generateNotificationsNow(): Boolean {
+        MusicPlaybackService.ensureNotificationChannel(appContext)
+        return if (currentTrack.value != null) {
+            ensurePlaybackService(startAsForeground = playback.value.isPlaying)
+            true
+        } else {
+            MusicPlaybackService.postReadyNotification(appContext)
+        }
     }
 
     private fun stopPlaybackServiceIfRunning() {

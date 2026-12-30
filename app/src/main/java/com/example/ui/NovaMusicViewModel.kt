@@ -75,6 +75,10 @@ class NovaMusicViewModel(application: Application) : AndroidViewModel(applicatio
         engine.syncNotification()
     }
 
+    fun generateNotificationsNow(): Boolean {
+        return engine.generateNotificationsNow()
+    }
+
     // --- Playback Controls (delegated to shared NovaPlaybackEngine) ---
 
     fun togglePlayPause() = engine.togglePlayPause()

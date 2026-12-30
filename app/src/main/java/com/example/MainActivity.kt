@@ -98,31 +98,64 @@ private fun NovaMusicApp(
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
     val permissionDeniedMessage = stringResource(R.string.permission_audio_denied_snackbar)
+    val notifDeniedMessage = stringResource(R.string.permission_notif_denied_snackbar)
+    val notifGeneratedMessage = stringResource(R.string.notif_generated_snackbar)
 
+    var hasAudioPermission by remember { mutableStateOf(AudioPermissionHelper.hasAudioPermission(context)) }
+    var hasNotificationPermission by remember { mutableStateOf(AudioPermissionHelper.hasNotificationPermission(context)) }
     var hasPromptedPermission by remember { mutableStateOf(false) }
     var isPermanentlyDenied by remember { mutableStateOf(false) }
+    var hasPromptedNotifPermission by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
     var openWizardOnResumeIfGranted by remember { mutableStateOf(false) }
     var showTutorialOverlay by remember { mutableStateOf(false) }
-    var hasRequestedNotificationPermission by remember { mutableStateOf(false) }
+
+    val refreshPermissionStates: () -> Unit = {
+        hasAudioPermission = AudioPermissionHelper.hasAudioPermission(context)
+        hasNotificationPermission = AudioPermissionHelper.hasNotificationPermission(context)
+    }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) { granted ->
-        if (granted) {
-            viewModel.syncNotification()
+        refreshPermissionStates()
+        if (granted || hasNotificationPermission) {
+            viewModel.generateNotificationsNow()
+            coroutineScope.launch {
+                snackbarHostState.showSnackbar(notifGeneratedMessage)
+            }
+        } else {
+            val permanentlyBlocked = hasPromptedNotifPermission &&
+                !AudioPermissionHelper.shouldShowNotificationRationale(activity)
+            if (permanentlyBlocked) {
+                AudioPermissionHelper.openNotificationSettings(context)
+            } else {
+                coroutineScope.launch {
+                    snackbarHostState.showSnackbar(notifDeniedMessage)
+                }
+            }
+        }
+    }
+
+    val startupMultiPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) {
+        refreshPermissionStates()
+        if (AudioPermissionHelper.hasNotificationPermission(context)) {
+            viewModel.generateNotificationsNow()
         }
     }
 
     val ensureNotificationPermissionIfNeeded: () -> Unit = {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasRequestedNotificationPermission) {
+        val notifPerm = AudioPermissionHelper.requiredNotificationPermission()
+        if (notifPerm != null && !hasPromptedNotifPermission) {
             val granted = ContextCompat.checkSelfPermission(
                 context,
-                Manifest.permission.POST_NOTIFICATIONS,
+                notifPerm,
             ) == PackageManager.PERMISSION_GRANTED
             if (!granted) {
-                hasRequestedNotificationPermission = true
-                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                hasPromptedNotifPermission = true
+                notificationPermissionLauncher.launch(notifPerm)
             }
         }
     }
@@ -130,6 +163,7 @@ private fun NovaMusicApp(
     val audioPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) { granted ->
+        refreshPermissionStates()
         val actuallyGranted = granted || AudioPermissionHelper.hasAudioPermission(context)
         if (actuallyGranted) {
             isPermanentlyDenied = false
@@ -148,11 +182,27 @@ private fun NovaMusicApp(
         }
     }
 
-    // Automatically open Add Music wizard if user enables permission from Settings and returns
+    // Request Music/Files & Notification permissions together once on first launch;
+    // if notifications are already permitted, generate the notification immediately.
+    LaunchedEffect(Unit) {
+        refreshPermissionStates()
+        val missing = AudioPermissionHelper.missingStartupPermissions(context)
+        if (missing.isNotEmpty() && !AudioPermissionHelper.hasPromptedStartupPermissions(context)) {
+            AudioPermissionHelper.markStartupPermissionsPrompted(context)
+            hasPromptedPermission = true
+            hasPromptedNotifPermission = true
+            startupMultiPermissionLauncher.launch(missing)
+        } else if (AudioPermissionHelper.hasNotificationPermission(context)) {
+            viewModel.generateNotificationsNow()
+        }
+    }
+
+    // Refresh permissions & auto-open wizard if user enables permission from Settings and returns
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> {
+                    refreshPermissionStates()
                     val granted = AudioPermissionHelper.hasAudioPermission(context)
                     if (granted) {
                         isPermanentlyDenied = false
@@ -162,6 +212,9 @@ private fun NovaMusicApp(
                         }
                     } else {
                         openWizardOnResumeIfGranted = false
+                    }
+                    if (AudioPermissionHelper.hasNotificationPermission(context)) {
+                        viewModel.generateNotificationsNow()
                     }
                 }
                 Lifecycle.Event.ON_PAUSE,
@@ -184,6 +237,9 @@ private fun NovaMusicApp(
     LaunchedEffect(playback.isPlaying) {
         if (playback.isPlaying) {
             ensureNotificationPermissionIfNeeded()
+            if (AudioPermissionHelper.hasNotificationPermission(context)) {
+                viewModel.generateNotificationsNow()
+            }
         }
     }
 
@@ -201,6 +257,30 @@ private fun NovaMusicApp(
         }
     }
 
+    val handleRequestOrGenerateNotifications: () -> Unit = {
+        coroutineScope.launch { drawerState.close() }
+        refreshPermissionStates()
+        val notifPerm = AudioPermissionHelper.requiredNotificationPermission()
+        if (AudioPermissionHelper.hasNotificationPermission(context)) {
+            viewModel.generateNotificationsNow()
+            coroutineScope.launch {
+                snackbarHostState.showSnackbar(notifGeneratedMessage)
+            }
+        } else if (notifPerm != null &&
+            ContextCompat.checkSelfPermission(context, notifPerm) != PackageManager.PERMISSION_GRANTED
+        ) {
+            if (hasPromptedNotifPermission && !AudioPermissionHelper.shouldShowNotificationRationale(activity)) {
+                AudioPermissionHelper.openNotificationSettings(context)
+            } else {
+                hasPromptedNotifPermission = true
+                notificationPermissionLauncher.launch(notifPerm)
+            }
+        } else {
+            // Notifications toggled off in Android System Settings
+            AudioPermissionHelper.openNotificationSettings(context)
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         ModalNavigationDrawer(
             drawerState = drawerState,
@@ -209,7 +289,11 @@ private fun NovaMusicApp(
                 NovaDrawerContent(
                     trackCount = playlist.size,
                     drawerState = drawerState,
+                    hasAudioPermission = hasAudioPermission,
+                    hasNotificationPermission = hasNotificationPermission,
                     onNewMusic = handleNewMusicClick,
+                    onRequestAudioPermission = handleNewMusicClick,
+                    onRequestOrGenerateNotifications = handleRequestOrGenerateNotifications,
                     onOpenTutorial = {
                         coroutineScope.launch { drawerState.close() }
                         showTutorialOverlay = true

@@ -6,6 +6,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
@@ -262,7 +263,7 @@ class MusicPlaybackService : Service() {
             .setContentIntent(contentIntent)
             .setCustomContentView(compactViews)
             .setCustomBigContentView(expandedViews)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(snap.isPlaying)
@@ -327,28 +328,11 @@ class MusicPlaybackService : Service() {
     }
 
     private fun ensureNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val existing = notificationManager.getNotificationChannel(CHANNEL_ID)
-            if (existing == null) {
-                val channel = NotificationChannel(
-                    CHANNEL_ID,
-                    getString(R.string.notif_channel_name),
-                    NotificationManager.IMPORTANCE_LOW,
-                ).apply {
-                    description = getString(R.string.notif_channel_desc)
-                    setShowBadge(false)
-                    enableLights(false)
-                    enableVibration(false)
-                    setSound(null, null)
-                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-                }
-                notificationManager.createNotificationChannel(channel)
-            }
-        }
+        ensureNotificationChannel(this)
     }
 
     companion object {
-        const val CHANNEL_ID = "nova_music_playback_channel"
+        const val CHANNEL_ID = "nova_music_playback_channel_v2"
         const val NOTIFICATION_ID = 1007
 
         const val ACTION_SYNC = "com.example.novamusic.ACTION_SYNC"
@@ -369,5 +353,87 @@ class MusicPlaybackService : Service() {
         @Volatile
         var isRunning: Boolean = false
             private set
+
+        /**
+         * Registers the silent IMPORTANCE_DEFAULT playback channel immediately so
+         * Nova Music shows Notifications ready in Android System Settings and the shade.
+         */
+        fun ensureNotificationChannel(context: Context) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val manager = context.getSystemService(NotificationManager::class.java) ?: return
+                if (manager.getNotificationChannel(CHANNEL_ID) == null) {
+                    val channel = NotificationChannel(
+                        CHANNEL_ID,
+                        context.getString(R.string.notif_channel_name),
+                        NotificationManager.IMPORTANCE_DEFAULT,
+                    ).apply {
+                        description = context.getString(R.string.notif_channel_desc)
+                        setShowBadge(false)
+                        enableLights(false)
+                        enableVibration(false)
+                        setSound(null, null)
+                        lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                    }
+                    manager.createNotificationChannel(channel)
+                }
+            }
+        }
+
+        /**
+         * Generates a crisp silent ready notification when notifications are enabled
+         * and no track has been imported yet (replaced seamlessly once a track exists).
+         */
+        fun postReadyNotification(context: Context): Boolean {
+            ensureNotificationChannel(context)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val granted = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS,
+                ) == PackageManager.PERMISSION_GRANTED
+                if (!granted) return false
+            }
+            if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
+
+            val contentIntent = PendingIntent.getActivity(
+                context,
+                REQ_CONTENT,
+                Intent(context, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+
+            val discBitmap = DiscNotificationArtRenderer.renderDiscBitmap(
+                context = context,
+                coverImagePath = null,
+                sizePx = (64 * context.resources.displayMetrics.density).toInt().coerceIn(128, 256),
+            )
+
+            val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notif_music_small)
+                .setLargeIcon(discBitmap)
+                .setColor(0xFFE60023.toInt())
+                .setContentTitle(context.getString(R.string.notif_ready_title))
+                .setContentText(context.getString(R.string.notif_ready_body))
+                .setStyle(
+                    NotificationCompat.BigTextStyle()
+                        .bigText(context.getString(R.string.notif_ready_body)),
+                )
+                .setContentIntent(contentIntent)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setOnlyAlertOnce(true)
+                .setSilent(true)
+                .setAutoCancel(true)
+                .build()
+
+            return try {
+                NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
+                true
+            } catch (_: SecurityException) {
+                false
+            }
+        }
     }
 }
